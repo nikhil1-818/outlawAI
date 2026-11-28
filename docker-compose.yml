@@ -1,0 +1,71 @@
+services:
+  delivery-api:
+    build:
+      context: ./backend
+    container_name: parcel-delivery-api
+    command: ["uvicorn", "app.delivery_api:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      DATABASE_PATH: /data/control_room.db
+      PROCESSOR_URL: http://location-processor:8001
+      STALE_THRESHOLD_SECONDS: "${STALE_THRESHOLD_SECONDS:-6.0}"
+      GPS_INTERVAL_SECONDS: "${GPS_INTERVAL_SECONDS:-1.0}"
+      ROUTE_CYCLE_SECONDS: "${ROUTE_CYCLE_SECONDS:-120.0}"
+      PROCESSOR_HEARTBEAT_TIMEOUT_SECONDS: "${PROCESSOR_HEARTBEAT_TIMEOUT_SECONDS:-5.0}"
+      DEMO_CONTROL_TOKEN: "${DEMO_CONTROL_TOKEN:-}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-*}"
+    volumes:
+      - control_room_data:/data
+    depends_on:
+      - location-processor
+    restart: unless-stopped
+
+  gps-simulator:
+    build:
+      context: ./backend
+    container_name: parcel-gps-simulator
+    command: ["python", "-m", "app.gps_simulator"]
+    environment:
+      DATABASE_PATH: /data/control_room.db
+      GPS_INTERVAL_SECONDS: "${GPS_INTERVAL_SECONDS:-1.0}"
+      STALE_THRESHOLD_SECONDS: "${STALE_THRESHOLD_SECONDS:-6.0}"
+      ROUTE_CYCLE_SECONDS: "${ROUTE_CYCLE_SECONDS:-120.0}"
+    volumes:
+      - control_room_data:/data
+    restart: unless-stopped
+
+  location-processor:
+    build:
+      context: ./backend
+    container_name: parcel-location-processor
+    command: ["python", "-m", "app.location_processor"]
+    environment:
+      DATABASE_PATH: /data/control_room.db
+      PROCESSOR_HOST: 0.0.0.0
+      PROCESSOR_PORT: 8001
+      NORMAL_PROCESS_INTERVAL_SECONDS: "${NORMAL_PROCESS_INTERVAL_SECONDS:-0.04}"
+      SLOW_PROCESS_DELAY_SECONDS: "${SLOW_PROCESS_DELAY_SECONDS:-1.25}"
+      STALE_THRESHOLD_SECONDS: "${STALE_THRESHOLD_SECONDS:-6.0}"
+      ROUTE_CYCLE_SECONDS: "${ROUTE_CYCLE_SECONDS:-120.0}"
+    volumes:
+      - control_room_data:/data
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-}"
+    container_name: parcel-control-room-ui
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    environment:
+      API_BASE_URL: "${VITE_API_BASE_URL:-}"
+      DEMO_CONTROL_TOKEN: "${DEMO_CONTROL_TOKEN:-}"
+    depends_on:
+      - delivery-api
+    restart: unless-stopped
+
+volumes:
+  control_room_data:
